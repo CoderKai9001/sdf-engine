@@ -1,0 +1,44 @@
+#version 460
+// Pass 3: one workgroup per queued brick, one thread per distance sample.
+// Edits overlapping the brick are culled cooperatively into an order-preserving bitmask.
+#include "brick_buffers.glsl"
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
+layout(r8, binding = 0) uniform writeonly image3D uAtlas;
+
+#ifndef MAX_EDITS
+#define MAX_EDITS 4096
+#endif
+#define MASK_WORDS (MAX_EDITS / 32)
+shared uint sMask[MASK_WORDS];
+
+void main() {
+    uvec2 job = jobs[gl_WorkGroupID.x];
+    ivec3 c = cellFromIndex(job.x);
+    float B = brickSize();
+    vec3 lo = uMapOrigin + vec3(c) * B;
+    vec3 hi = lo + B;
+    uint tid = gl_LocalInvocationIndex;
+
+    for (uint w = tid; w < MASK_WORDS; w += 512u) sMask[w] = 0u;
+    barrier();
+    for (int i = int(tid); i < uEditCount; i += 512)
+        if (overlaps(bounds[i], lo - uBand, hi + uBand))
+            atomicOr(sMask[i >> 5], 1u << (i & 31));
+    barrier();
+
+    vec3 p = lo + vec3(gl_LocalInvocationID) * uCellSize;
+    Sample S = Sample(groundSDF(p, uGround), 0u, 0u, 0.0);
+    int words = (uEditCount + 31) / 32;
+    for (int w = 0; w < words; ++w) {
+        uint bits = sMask[w];
+        while (bits != 0u) {
+            int b = findLSB(bits);
+            bits &= bits - 1u;
+            Edit e = edits[w * 32 + b];
+            applyEdit(S, e.info.y, editDistance(e, p), e.misc.x, e.info.z);
+        }
+    }
+    ivec3 texel = slotToAtlasBrick(job.y) * BRICK_SAMPLES + ivec3(gl_LocalInvocationID);
+    imageStore(uAtlas, texel, vec4(encodeDistance(S.d)));
+    if (tid == 0u) { atomicAdd(filled, 1u); slotStamp[job.y] = uFrame; }
+}

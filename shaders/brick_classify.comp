@@ -1,0 +1,46 @@
+#version 460
+// Pass 1: decide for every brick-map cell in a dirty region whether it contains the
+// surface. Frees slots of bricks that became empty; queues the rest for filling.
+#include "brick_buffers.glsl"
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+uniform ivec3 uRegionMin;
+uniform ivec3 uRegionMax;   // exclusive
+
+void main() {
+    ivec3 c = uRegionMin + ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(c, uRegionMax))) return;
+
+    float B = brickSize();
+    vec3 lo = uMapOrigin + vec3(c) * B;
+    vec3 hi = lo + B;
+    vec3 center = 0.5 * (lo + hi);
+    vec3 clo = lo - uBand, chi = hi + uBand;
+
+    Sample S = Sample(groundSDF(center, uGround), 0u, 0u, 0.0);
+    for (int i = 0; i < uEditCount; ++i) {
+        if (!overlaps(bounds[i], clo, chi)) continue;
+        Edit e = edits[i];
+        applyEdit(S, e.info.y, editDistance(e, center), e.misc.x, e.info.z);
+    }
+
+    // The surface can only pass through this brick if |d(center)| <= half diagonal (+ band).
+    float halfDiag = 0.8660254 * B;
+    bool need = abs(S.d) <= (halfDiag + uBand) * 1.02;
+
+    int idx = cellIndex(c);
+    uint old = brickMap[idx];
+    if (!need) {
+        if (IS_SLOT(old)) {
+            int k = atomicAdd(freeTop, 1);
+            freeSlots[k] = old;
+            atomicAdd(freed, 1u);
+        }
+        brickMap[idx] = S.d > 0.0 ? EMPTY_OUTSIDE : EMPTY_INSIDE;
+    } else if (IS_SLOT(old)) {
+        enqueueFill(uint(idx), old);
+    } else {
+        uint k = atomicAdd(allocCount, 1u);
+        allocCells[k] = uint(idx);
+    }
+}

@@ -1,0 +1,21 @@
+#version 460
+// Pass 2b: pop free slots for cells that newly contain the surface (pops only, so the
+// stack is never pushed and popped concurrently).
+#include "brick_buffers.glsl"
+layout(local_size_x = 64) in;
+void main() {
+    uint k = gl_GlobalInvocationID.x;
+    if (k >= allocCount) return;
+    uint cell = allocCells[k];
+    int t = atomicAdd(freeTop, -1);
+    if (t <= 0) {                       // atlas full
+        atomicAdd(freeTop, 1);
+        atomicAdd(overflow, 1u);
+        brickMap[cell] = EMPTY_OUTSIDE;
+        return;
+    }
+    uint slot = freeSlots[t - 1];
+    brickMap[cell] = slot;
+    atomicAdd(allocated, 1u);
+    enqueueFill(cell, slot);
+}

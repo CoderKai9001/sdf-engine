@@ -1,0 +1,5 @@
+#version 460
+// Pass 2a: turn the allocation count into indirect dispatch arguments.
+#include "brick_buffers.glsl"
+layout(local_size_x = 1) in;
+void main() { allocGroups = (allocCount + 63u) / 64u; allocY = 1u; allocZ = 1u; }
