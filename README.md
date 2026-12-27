@@ -3,6 +3,12 @@
 Python + ModernGL replication of a dynamic signed-distance-field game engine
 (see [PLAN.md](PLAN.md) for the full plan, references and progress log).
 
+This project was inspired by Mike Turitzin’s YouTube video [“I’m making a game engine based on dynamic signed distance fields (SDFs)”](https://www.youtube.com/watch?v=il-TXbn5iMA).
+
+![A gold sphere moves through a rounded block with a cylindrical cutout as the camera sweeps around the scene](assets/sdf-demo.gif)
+
+[Download the full-resolution still](assets/sdf-render.png)
+
 ## Run
 
 ```sh
